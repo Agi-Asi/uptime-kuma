@@ -285,12 +285,18 @@ class DomainExpiry extends BeanModel {
         } else if (bean) {
             expiryDate = await bean.getExpiryDate();
 
-            if (dayjs.utc(expiryDate).isAfter(dayjs.utc(bean.expiry))) {
-                bean.lastExpiryNotificationSent = null;
+            // Always update lastCheck so the RDAP server is not queried on every
+            // heartbeat when it is temporarily unavailable.
+            bean.lastCheck = R.isoDateTimeMillis(dayjs.utc());
+
+            if (expiryDate !== null) {
+                if (dayjs.utc(expiryDate).isAfter(dayjs.utc(bean.expiry))) {
+                    bean.lastExpiryNotificationSent = null;
+                }
+
+                bean.expiry = R.isoDateTimeMillis(expiryDate);
             }
 
-            bean.expiry = R.isoDateTimeMillis(expiryDate);
-            bean.lastCheck = R.isoDateTimeMillis(dayjs.utc());
             await R.store(bean);
         }
 
