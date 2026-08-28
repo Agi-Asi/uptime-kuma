@@ -382,9 +382,13 @@ module.exports.statusPageSocketHandler = (socket) => {
                     relationBean.group_id = groupBean.id;
                     relationBean.monitor_id = monitor.id;
 
-                    if (monitor.sendUrl !== undefined) {
-                        relationBean.send_url = monitor.sendUrl;
-                    }
+                    // Always set send_url (defaulting to false) so that the
+                    // column is never left unset. Older clients may omit
+                    // sendUrl entirely, and a NOT NULL column without a
+                    // database-level default then breaks the insert (e.g.
+                    // MariaDB: "Field 'send_url' doesn't have a default
+                    // value"). See #7536.
+                    relationBean.send_url = monitor.sendUrl ?? false;
 
                     if (monitor.url !== undefined) {
                         relationBean.custom_url = monitor.url;
