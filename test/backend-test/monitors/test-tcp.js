@@ -68,6 +68,55 @@ describe("TCP Monitor", () => {
         await assert.rejects(tcpMonitor.check(monitor, heartbeat, {}), new Error("Connection failed"));
     });
 
+    test("check() closes the connection gracefully (FIN) instead of resetting it (RST)", async () => {
+        const server = net.createServer((socket) => {
+            // Simulate a banner-first service (e.g. MySQL's handshake packet),
+            // which the client never reads. Destroying such a socket with
+            // unread data makes the kernel send a RST; a graceful end() must
+            // not.
+            socket.write(Buffer.alloc(78, 0x5a));
+            socket.on("end", () => {
+                socket.end();
+            });
+        });
+
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+        let serverSawReset = false;
+        server.on("connection", (socket) => {
+            socket.on("error", (error) => {
+                if (error.code === "ECONNRESET") {
+                    serverSawReset = true;
+                }
+            });
+        });
+
+        try {
+            const tcpMonitor = new TCPMonitorType();
+            const monitor = {
+                hostname: "127.0.0.1",
+                port: server.address().port,
+                isEnabledExpiryNotification: () => false,
+            };
+
+            const heartbeat = {
+                msg: "",
+                status: PENDING,
+            };
+
+            await tcpMonitor.check(monitor, heartbeat, {});
+
+            assert.strictEqual(heartbeat.status, UP);
+
+            // Give the server a moment to observe how the client tore down the
+            // connection before asserting on it.
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            assert.strictEqual(serverSawReset, false, "server should not observe an RST (ECONNRESET)");
+        } finally {
+            server.close();
+        }
+    });
+
     test("check() rejects when TLS certificate is expired or invalid", async () => {
         const tcpMonitor = new TCPMonitorType();
 
