@@ -3,7 +3,6 @@ const { UP, PING_GLOBAL_TIMEOUT_DEFAULT: TIMEOUT, log } = require("../../src/uti
 const { checkCertificate } = require("../util-server");
 const tls = require("tls");
 const net = require("net");
-const tcpp = require("tcp-ping");
 
 /**
  * TLS Alert codes as defined in RFC 5246 and RFC 8446
@@ -76,24 +75,32 @@ function getTlsAlertName(alertNumber) {
  */
 const tcping = (hostname, port) => {
     return new Promise((resolve, reject) => {
-        tcpp.ping(
-            {
-                address: hostname,
-                port: port,
-                attempts: 1,
-            },
-            (err, data) => {
-                if (err) {
-                    reject(err);
-                }
+        const socket = new net.Socket();
+        const start = process.hrtime.bigint();
 
-                if (data.results.length >= 1 && data.results[0].err) {
-                    reject(data.results[0].err);
-                }
+        socket.setTimeout(1000 * TIMEOUT);
 
-                resolve(Math.round(data.max));
-            }
-        );
+        socket.once("connect", () => {
+            const ms = Number(process.hrtime.bigint() - start) / 1e6;
+            // End the socket gracefully (FIN) instead of destroying it, so that
+            // banner-first servers (MySQL, PostgreSQL, SMTP, ...) do not observe
+            // a connection reset (RST) and record the check as a failed
+            // connection. See https://github.com/louislam/uptime-kuma/issues/7692
+            socket.end();
+            resolve(Math.round(ms));
+        });
+
+        socket.once("timeout", () => {
+            socket.destroy();
+            reject(new Error("Connection timed out"));
+        });
+
+        socket.once("error", (error) => {
+            socket.destroy();
+            reject(error);
+        });
+
+        socket.connect(port, hostname);
     });
 };
 

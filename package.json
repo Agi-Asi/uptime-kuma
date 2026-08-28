@@ -146,7 +146,6 @@
         "socks-proxy-agent": "~8.0.5",
         "sqlstring": "~2.3.3",
         "tar": "~6.2.1",
-        "tcp-ping": "~0.1.1",
         "thirty-two": "~1.0.2",
         "tldts": "~7.0.23",
         "tough-cookie": "~4.1.4",
