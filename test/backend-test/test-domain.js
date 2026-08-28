@@ -192,6 +192,39 @@ describe("Domain Expiry", () => {
         });
     });
 
+    test("checkExpiry() preserves the cached expiry date when RDAP is temporarily unavailable", async () => {
+        const domainName = "cache-test.com";
+        const cachedExpiry = R.isoDateTimeMillis(dayjs.utc("2030-01-01T00:00:00Z"));
+
+        // Seed a bean with a previously cached (valid) expiry date
+        const bean = DomainExpiry.createByName(domainName);
+        bean.expiry = cachedExpiry;
+        bean.lastCheck = R.isoDateTimeMillis(dayjs.utc().subtract(2, "day"));
+        await R.store(bean);
+
+        // Simulate a transient RDAP failure on the next check
+        const getExpiryDateMock = mock.method(DomainExpiry.prototype, "getExpiryDate", async () => null);
+
+        try {
+            const result = await DomainExpiry.checkExpiry(domainName);
+
+            // A failed RDAP lookup must not report a valid expiry date
+            assert.strictEqual(result, undefined);
+
+            const reloaded = await DomainExpiry.findByName(domainName);
+
+            // The previously cached expiry date must not be overwritten with
+            // "Invalid Date" (regression test for #7225)
+            assert.strictEqual(reloaded.expiry, cachedExpiry);
+
+            // lastCheck is still refreshed so the RDAP server is not queried
+            // on every heartbeat while it is unavailable
+            assert(dayjs.utc().diff(dayjs.utc(reloaded.lastCheck), "second") < 5);
+        } finally {
+            getExpiryDateMock.mock.restore();
+        }
+    });
+
     test("sendNotifications() triggers notification for expiring domain", async () => {
         await DomainExpiry.findByName("google.com");
         const hook = {
